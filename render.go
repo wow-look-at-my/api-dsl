@@ -9,17 +9,15 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"text/template"
 
 	"github.com/Masterminds/sprig/v3"
 )
 
 // FuncMap returns the template functions every consumer of the language gets:
-// sprig's text FuncMap plus the helpers a placeholder compiles to. The result
-// is a fresh map, so a caller may add to it.
-//
-// `truthy` is not optional. It is the function <if test=> compiles to, and a
-// template that loses it fails to execute.
+// sprig's text FuncMap plus the helpers a placeholder compiles to.
 func FuncMap() template.FuncMap {
 	fm := sprig.TxtFuncMap()
 	fm["querystring"] = queryString
@@ -30,17 +28,19 @@ func FuncMap() template.FuncMap {
 }
 
 // Renderer executes templates with the shared function set plus a consumer's
-// own functions. It is the extension point: this module holds no vocabulary
-// for any one consumer, so a consumer that needs a helper of its own supplies
-// it here instead of adding it to FuncMap.
-//
-// A Renderer is read-only after construction, and safe for concurrent use.
-type Renderer struct{ funcs template.FuncMap }
+// own functions.
+type Renderer struct {
+	funcs template.FuncMap
+	// parsed holds each template by its source, so a document parses a template once.
+	parsed sync.Map
+	cached atomic.Int32
+}
+
+// maxCached caps the templates a Renderer keeps. Past it a template still renders, uncached.
+const maxCached = 4096
 
 // NewRenderer returns a Renderer over FuncMap plus each extra map, applied in
-// order. A later map wins on a name collision, so a consumer can replace a
-// shared function on purpose. Replacing `truthy` changes what every <if test=>
-// in that consumer's documents means.
+// order.
 func NewRenderer(extra ...template.FuncMap) *Renderer {
 	fm := FuncMap()
 	for _, m := range extra {
@@ -66,9 +66,13 @@ func (r *Renderer) Funcs() template.FuncMap {
 // element type. A document that must stop on a missing value says so itself,
 // with sprig's `fail`.
 func (r *Renderer) Render(tmpl string, data any) (string, error) {
-	t, err := template.New("t").Funcs(r.funcs).Option("missingkey=zero").Parse(tmpl)
+	// Text with no action renders as itself.
+	if !strings.Contains(tmpl, "{{") {
+		return tmpl, nil
+	}
+	t, err := r.parse(tmpl)
 	if err != nil {
-		return "", fmt.Errorf("parse template %q: %w", tmpl, err)
+		return "", err
 	}
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {
@@ -77,11 +81,28 @@ func (r *Renderer) Render(tmpl string, data any) (string, error) {
 	return buf.String(), nil
 }
 
+// parse returns the parsed form of tmpl. A parsed template is safe to execute
+// from many goroutines, so every caller shares one.
+func (r *Renderer) parse(tmpl string) (*template.Template, error) {
+	if t, ok := r.parsed.Load(tmpl); ok {
+		return t.(*template.Template), nil
+	}
+	t, err := template.New("t").Funcs(r.funcs).Option("missingkey=zero").Parse(tmpl)
+	if err != nil {
+		return nil, fmt.Errorf("parse template %q: %w", tmpl, err)
+	}
+	if r.cached.Load() < maxCached {
+		if _, held := r.parsed.LoadOrStore(tmpl, t); !held {
+			r.cached.Add(1)
+		}
+	}
+	return t, nil
+}
+
 // defaultRenderer backs RenderString. It carries the shared functions only.
 var defaultRenderer = NewRenderer()
 
-// RenderString executes a text/template against data using FuncMap. A consumer
-// with functions of its own builds a Renderer and calls Render instead.
+// RenderString executes a text/template against data using FuncMap.
 func RenderString(tmpl string, data any) (string, error) {
 	return defaultRenderer.Render(tmpl, data)
 }
@@ -115,9 +136,9 @@ func IsTruthy(s string) bool {
 	return true
 }
 
-// Truthy reports whether v is truthy under IsTruthy's rules. nil and false are
-// falsy, a string goes through IsTruthy, and anything else is stringified
-// first. It is the `truthy` template function, which <if test=> compiles to.
+// Truthy reports whether v is truthy under IsTruthy's rules. nil and false
+// are falsy, a string goes through IsTruthy, and anything else is stringified
+// first.
 func Truthy(v any) bool {
 	switch x := v.(type) {
 	case nil:

@@ -1,8 +1,8 @@
 # api-dsl
 
-The shared lexical layer behind this org's declarative XML API tools: an order-preserving XML DOM, a compiler that turns inline placeholders into Go `text/template` source, and the renderer that executes it.
+Consider the shared lexical layer behind this org's declarative XML API. That layer tools: an order-preserving XML DOM, a compiler that turns inline placeholders into Go `text/template` source, and the renderer that executes it.
 
-It carries no vocabulary of its own. It knows `<value>`, `<if>`, `<for>` and `<else>`, and nothing about commands, requests, caches, or routes. Each consumer names its own elements, walks the DOM, and calls `CompileContent` on the content it wants treated as a template.
+It carries no vocabulary of its own. Each consumer names its own elements, walks the DOM, and calls `CompileContent` on the content it wants treated as a template.
 
 ## Consumers
 
@@ -64,7 +64,7 @@ That `<value>` compiles exactly as `<value expr="{{ range $i, $t := .tags }}{{ i
 
 ## Adding your own template functions
 
-`FuncMap` is the shared set: sprig plus `truthy`, `querystring`, `urlpath` and `repeatkey`. A consumer that needs more builds a `Renderer` instead of adding to the shared set:
+`FuncMap` is the shared set. A consumer that needs more builds a `Renderer` instead of adding to the shared set:
 
 ```go
 r := apidsl.NewRenderer(template.FuncMap{"shellquote": shellQuote})

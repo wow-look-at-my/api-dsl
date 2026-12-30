@@ -1,3 +1,5 @@
+// dom.go holds Node.
+
 package apidsl
 
 import (
@@ -8,8 +10,7 @@ import (
 	"slices"
 )
 
-// Node is a parsed XML element. Content preserves the original order of text
-// chunks and child elements, so mixed content compiles faithfully.
+// Node is a parsed XML element.
 type Node struct {
 	name    string
 	attrs   []Attr
@@ -40,8 +41,7 @@ func (n *Node) Name() string { return n.name }
 // Attr returns the attribute's value, or "" when the element does not carry it.
 func (n *Node) Attr(name string) string { return n.attrMap[name] }
 
-// HasAttr reports whether the element carries the attribute. Use it to tell an
-// absent attribute from one set to the empty string.
+// HasAttr reports whether the element carries the attribute.
 func (n *Node) HasAttr(name string) bool { _, ok := n.attrMap[name]; return ok }
 
 // Attrs returns the element's attributes in document order.
@@ -71,8 +71,8 @@ const xsiNamespace = "http://www.w3.org/2001/XMLSchema-instance"
 // them.
 //
 // The caller checks the root element's name. This package is the lexical
-// layer under several consumers, and each names its own root element, so a
-// root name here would put one consumer's vocabulary in a shared module. The
+// layer under several consumers, and each names its own root element. A root
+// name here would put one consumer's vocabulary in a shared module. The
 // error for a second top-level element therefore stays generic.
 func ParseDOM(src []byte) (*Node, error) {
 	body := StripXMLDecl(src)
@@ -135,10 +135,8 @@ func isCDATA(src []byte, offset int64) bool {
 }
 
 // StripXMLDecl removes a leading XML declaration (<?xml ... ?>) and a UTF-8
-// BOM. Go's encoding/xml supports only XML 1.0 and errors on a version="1.1"
-// declaration, but a shipped document declares 1.1 for the stricter external
-// validator. The declaration carries nothing a consumer needs, so it goes
-// before the decode.
+// BOM. The declaration carries nothing a consumer needs, so it goes before
+// the decode.
 func StripXMLDecl(src []byte) []byte {
 	src = bytes.TrimPrefix(src, []byte("\xef\xbb\xbf")) // UTF-8 BOM
 	trimmed := bytes.TrimLeft(src, " \t\r\n")
@@ -146,8 +144,8 @@ func StripXMLDecl(src []byte) []byte {
 		return src
 	}
 	rest := trimmed[len("<?xml"):]
-	// Treat it as the declaration only when the next byte ends the target or
-	// is whitespace. Another processing instruction can also start with "xml".
+	// Treat it as the declaration only when the next byte ends the target or is
+	// whitespace.
 	if len(rest) > 0 && rest[0] != ' ' && rest[0] != '\t' && rest[0] != '\r' && rest[0] != '\n' && rest[0] != '?' {
 		return src
 	}

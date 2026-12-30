@@ -1,6 +1,6 @@
 // Package apidsl is the lexical layer of a declarative XML API language.
 //
-// It holds three things and no vocabulary of its own:
+// It holds things and no vocabulary of its own:
 //
 //   - an order-preserving XML DOM (ParseDOM, Node), which keeps mixed content
 //     in document order so a placeholder inside text survives the parse;
