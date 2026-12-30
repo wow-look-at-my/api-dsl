@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"text/template"
 
 	"github.com/Masterminds/sprig/v3"
@@ -35,7 +37,15 @@ func FuncMap() template.FuncMap {
 // it here instead of adding it to FuncMap.
 //
 // A Renderer is read-only after construction, and safe for concurrent use.
-type Renderer struct{ funcs template.FuncMap }
+type Renderer struct {
+	funcs template.FuncMap
+	// parsed holds each template by its source, so a document parses a template once.
+	parsed sync.Map
+	cached atomic.Int32
+}
+
+// maxCached caps the templates a Renderer keeps. Past it a template still renders, uncached.
+const maxCached = 4096
 
 // NewRenderer returns a Renderer over FuncMap plus each extra map, applied in
 // order. A later map wins on a name collision, so a consumer can replace a
@@ -66,15 +76,37 @@ func (r *Renderer) Funcs() template.FuncMap {
 // element type. A document that must stop on a missing value says so itself,
 // with sprig's `fail`.
 func (r *Renderer) Render(tmpl string, data any) (string, error) {
-	t, err := template.New("t").Funcs(r.funcs).Option("missingkey=zero").Parse(tmpl)
+	// Text with no action renders as itself.
+	if !strings.Contains(tmpl, "{{") {
+		return tmpl, nil
+	}
+	t, err := r.parse(tmpl)
 	if err != nil {
-		return "", fmt.Errorf("parse template %q: %w", tmpl, err)
+		return "", err
 	}
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {
 		return "", fmt.Errorf("execute template %q: %w", tmpl, err)
 	}
 	return buf.String(), nil
+}
+
+// parse returns the parsed form of tmpl. A parsed template is safe to execute
+// from many goroutines, so every caller shares one.
+func (r *Renderer) parse(tmpl string) (*template.Template, error) {
+	if t, ok := r.parsed.Load(tmpl); ok {
+		return t.(*template.Template), nil
+	}
+	t, err := template.New("t").Funcs(r.funcs).Option("missingkey=zero").Parse(tmpl)
+	if err != nil {
+		return nil, fmt.Errorf("parse template %q: %w", tmpl, err)
+	}
+	if r.cached.Load() < maxCached {
+		if _, held := r.parsed.LoadOrStore(tmpl, t); !held {
+			r.cached.Add(1)
+		}
+	}
+	return t, nil
 }
 
 // defaultRenderer backs RenderString. It carries the shared functions only.

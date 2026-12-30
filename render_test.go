@@ -2,6 +2,8 @@ package apidsl
 
 import (
 	"encoding/json"
+	"strconv"
+	"sync"
 	"testing"
 	"text/template"
 
@@ -74,6 +76,59 @@ func TestNewRenderer_LastExtraWins(t *testing.T) {
 	out, err := r.Render("{{ pick }}", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "second", out)
+}
+
+func TestRender_PlainTextRendersAsItself(t *testing.T) {
+	r := NewRenderer()
+	out, err := r.Render("a } b }} c\n", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "a } b }} c\n", out)
+	assert.Zero(t, r.cached.Load(), "plain text is never parsed")
+}
+
+func TestRender_ParsesATemplateOnce(t *testing.T) {
+	r := NewRenderer()
+	for _, name := range []string{"a", "b", "a"} {
+		out, err := r.Render("hi {{ .name }}", map[string]any{"name": name})
+		require.NoError(t, err)
+		assert.Equal(t, "hi "+name, out)
+	}
+	assert.EqualValues(t, 1, r.cached.Load())
+}
+
+func TestRender_ParseErrorIsNotCached(t *testing.T) {
+	r := NewRenderer()
+	for range 2 {
+		_, err := r.Render("{{ nope", nil)
+		require.ErrorContains(t, err, `parse template "{{ nope"`)
+	}
+	assert.Zero(t, r.cached.Load())
+}
+
+func TestRender_PastTheCapStillRenders(t *testing.T) {
+	r := NewRenderer()
+	r.cached.Store(maxCached)
+	out, err := r.Render("{{ .x }}", map[string]any{"x": "v"})
+	require.NoError(t, err)
+	assert.Equal(t, "v", out)
+	_, held := r.parsed.Load("{{ .x }}")
+	assert.False(t, held)
+}
+
+func TestRender_SharedTemplateRendersFromManyGoroutines(t *testing.T) {
+	r := NewRenderer()
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			want := strconv.Itoa(i)
+			for range 50 {
+				out, err := r.Render("n={{ .n }}", map[string]any{"n": want})
+				assert.NoError(t, err)
+				assert.Equal(t, "n="+want, out)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestRenderer_FuncsIsACopy(t *testing.T) {
