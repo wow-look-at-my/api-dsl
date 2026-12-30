@@ -11,9 +11,7 @@ import (
 )
 
 // IsPlaceholder reports whether an element name belongs to the placeholder
-// language. A consumer walks an element's children with it, to tell a
-// placeholder from one of its own structural elements. Every other element
-// name is structural, and belongs to the consumer's own vocabulary.
+// language.
 func IsPlaceholder(name string) bool {
 	switch name {
 	case "value", "if", "for", "else":
@@ -136,13 +134,6 @@ func LiftTemplates(n *Node, names ...string) (*Node, error) {
 // DotPath turns a context path ("var.base_url") into a template expression
 // that reads it. A consumer calls it to compile its own path-valued attribute,
 // such as a `when=` predicate, the same way the placeholders compile.
-//
-// An all-identifier path uses the readable field form (".var.base_url"), which
-// is graceful on a missing key under missingkey=zero. A path with a
-// non-identifier segment, such as the kebab-case "flag.dry-run", falls back to
-// a parenthesized index expression. That form accepts an arbitrary key and
-// works on map[string]any and map[string]string alike. Either form is safe
-// bare after a function name, and inside parentheses.
 func DotPath(path string) string {
 	path = strings.TrimSpace(path)
 	segs := strings.Split(path, ".")
@@ -195,9 +186,9 @@ func compileItems(items []Item) (string, error) {
 	return b.String(), nil
 }
 
-// cleanText normalizes a text chunk. A whitespace-only chunk that spans a line
-// break is structural indentation, and it goes. Inline whitespace stays, such
-// as the space in "Bearer ". Multi-line content loses its common leading tabs.
+// cleanText normalizes a text chunk. A whitespace-only chunk that spans a
+// line break is structural indentation, and it goes. Inline whitespace stays,
+// such as the space in "Bearer ".
 func cleanText(s string) string {
 	if strings.TrimSpace(s) == "" {
 		if strings.ContainsAny(s, "\n\r") {
@@ -338,7 +329,7 @@ func compileIf(n *Node) (string, error) {
 
 // compileFor compiles <for each="path">...</for> to a range that rebinds "."
 // to each element. A nested <value name="field"/> then reads the element's
-// field, and <value expr="{{ . }}"/> reads a scalar element.
+// field, and <value expr="{{. }}"/> reads a scalar element.
 func compileFor(n *Node) (string, error) {
 	if err := CheckAttrs(n, "each"); err != nil {
 		return "", err
